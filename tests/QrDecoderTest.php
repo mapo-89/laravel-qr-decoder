@@ -46,9 +46,9 @@ final class QrDecoderTest extends TestCase
     {
         $fixture = $this->directory.'/process.php';
         file_put_contents($fixture, '<?php '.$script);
-        $environment = $this->createStub(PythonEnvironment::class);
+        $environment = $this->createPartialMock(PythonEnvironment::class, ['python', 'process']);
         $environment->method('python')->willReturn(PHP_BINARY);
-        $environment->method('process')->willReturnCallback(function (array $command, float $timeout) use ($fixture): Process {
+        $environment->expects($this->once())->method('process')->willReturnCallback(function (array $command, float $timeout) use ($fixture): Process {
             // Exercise real process launching on both Windows and Linux.
             return (new PythonEnvironment)->process([PHP_BINARY, $fixture, ...array_slice($command, 2)], $timeout);
         });
@@ -70,6 +70,36 @@ final class QrDecoderTest extends TestCase
         $path = $this->directory.'/image ; unexpected.png';
         file_put_contents($path, 'fixture');
         $this->assertSame($path, $decoder->decode($path));
+    }
+
+    public function test_reports_missing_php_process_support(): void
+    {
+        $autoload = var_export(dirname(__DIR__).'/vendor/autoload.php', true);
+        $script = 'require '.$autoload.'; try { (new \\Mapo89\\QrDecoder\\PythonEnvironment)->process([PHP_BINARY], 1); } catch (\\Mapo89\\QrDecoder\\QrDecoderException $error) { echo $error->reason; exit(0); } exit(1);';
+        $process = new Process([PHP_BINARY, '-d', 'disable_functions=proc_open', '-r', $script]);
+        $process->mustRun();
+        $this->assertSame('process_unavailable', $process->getOutput());
+
+        $environment = $this->createPartialMock(PythonEnvironment::class, ['python', 'process']);
+        $environment->method('python')->willReturn(PHP_BINARY);
+        $environment->expects($this->once())->method('process')->willThrowException(new QrDecoderException('process_unavailable'));
+        try {
+            (new QrDecoder($environment))->decode($this->directory.'/image.png');
+            $this->fail('Expected process_unavailable.');
+        } catch (QrDecoderException $error) {
+            $this->assertSame('process_unavailable', $error->reason);
+        }
+    }
+
+    public function test_propagates_the_animated_image_error(): void
+    {
+        $decoder = $this->decoder('echo json_encode(["error" => "unsupported_animation"]); exit(1);');
+        try {
+            $decoder->decode($this->directory.'/image.png');
+            $this->fail('Expected unsupported_animation.');
+        } catch (QrDecoderException $error) {
+            $this->assertSame('unsupported_animation', $error->reason);
+        }
     }
 
     public function test_sets_utf8_only_for_the_child_process(): void
@@ -140,6 +170,31 @@ final class QrDecoderTest extends TestCase
     {
         $decoder = $this->decoder('usleep(2000000);');
         config(['qr-decoder.timeout' => 0.05]);
+        $this->expectExceptionMessage('QR decoder process timed out.');
+        $decoder->decode($this->directory.'/image.png');
+    }
+
+    public function test_rejects_invalid_timeouts_before_starting_a_process(): void
+    {
+        foreach ([0, -1, '', 'invalid', false, null, INF, NAN, '1e309', []] as $timeout) {
+            config(['qr-decoder.timeout' => $timeout]);
+            $environment = $this->createPartialMock(PythonEnvironment::class, ['python', 'process']);
+            $environment->method('python')->willReturn(PHP_BINARY);
+            $environment->expects($this->never())->method('process');
+            try {
+                (new QrDecoder($environment))->decode($this->directory.'/image.png');
+                $this->fail('Expected invalid_configuration.');
+            } catch (QrDecoderException $error) {
+                $this->assertSame('invalid_configuration', $error->reason);
+            }
+        }
+    }
+
+    public function test_preserves_fractional_string_timeouts(): void
+    {
+        config(['qr-decoder.timeout' => '0.05']);
+        $decoder = $this->decoder('usleep(2000000);');
+        $this->expectException(QrDecoderException::class);
         $this->expectExceptionMessage('QR decoder process timed out.');
         $decoder->decode($this->directory.'/image.png');
     }

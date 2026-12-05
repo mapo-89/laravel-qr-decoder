@@ -21,9 +21,14 @@ reviewed feature into the release branch with a categorized English commit.
 Direct categorized commits on release/X.Y.Z are equally allowed and do not need
 to be squashed. Both kinds of work may be mixed. Ordinary work commits do not
 update version metadata or CHANGELOG.md. Once the intended release scope is
-complete, run `node .release/branches.mjs prepare` once to collect its changes.
+complete, validate the exact implementation commit through a draft release PR.
+Only after all configured CI workflows are green, apply the configured
+`release-ready` label once; the workflow generates notes from categorized commits
+since the preceding release and runs prepare. No manual notes file is maintained.
+Do not substitute a manual prepare. Ready PRs still require a prepared tip
+and fresh checks; do not create version commits during CI troubleshooting.
 If more commits follow preparation, defer the refresh until the release scope is
-complete again, then rerun prepare and checks before merging the release PR.
+complete again, then renew label approval and checks before merging the release PR.
 Do not run prepare after every commit or merely to leave the branch prepared.
 Merge the prepared release into main only
 through a reviewed pull request, using a merge commit titled `🚀 Release: X.Y.Z`.
@@ -57,6 +62,19 @@ update PRs on the default branch; select and retarget reviewed updates to the
 explicitly authorized release branch, rerun CI, and squash through their PRs.
 Never auto-merge dependency PRs or change supported runtime/framework versions
 just to satisfy an update. Compatibility breaks require an explicit major release.
-Collect dependency updates with the other work; prepare once when the release
-scope is complete, refreshing only at finalization if later commits were added.
+Collect dependency updates with the other work; grant label approval once when
+the release scope and exact-head CI are complete, refreshing only at finalization
+if later commits were added.
 No bot commit authorizes a release.
+
+## Label-gesteuerte Versionsvorbereitung
+
+Bei eingerichtetem `branch_workflow.prepare_label` erfolgt die finale
+Versionsvorbereitung über `release-ready` mit der konfigurierten exakten Label-ID.
+Die Release-Notes werden automatisch aus den kategorisierten Commits seit dem
+letzten Release erzeugt. Eine manuelle Notes-Datei ist nicht vorgesehen.
+Erst nach grüner CI den endgültigen fachlichen Commit
+freigeben; bei Workflowfehlern keine manuelle Vorbereitung als stillen Ersatz
+verwenden. Weitere fachliche Commits benötigen eine erneute Freigabe. Nach dem
+Versionscommit den PR zur Prüfung freigeben und frische CI abwarten. Merge,
+Veröffentlichung und Deployment bleiben separat und ausdrücklich beauftragt.

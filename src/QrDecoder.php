@@ -11,9 +11,7 @@ use Symfony\Component\Process\Exception\RuntimeException as ProcessException;
 
 class QrDecoder
 {
-    public function __construct(private PythonEnvironment $environment = new PythonEnvironment)
-    {
-    }
+    public function __construct(private PythonEnvironment $environment = new PythonEnvironment) {}
 
     public function decode(string $imagePath): string
     {
@@ -30,12 +28,11 @@ class QrDecoder
             throw new QrDecoderException('missing_environment');
         }
 
-        $process = $this->environment->process(
-            [$python, __DIR__.'/../python/decode_qr.py', '--json', $imagePath],
-            (float) config('qr-decoder.timeout', 10),
-        );
-
         try {
+            $process = $this->environment->process(
+                [$python, __DIR__.'/../python/decode_qr.py', '--json', $imagePath],
+                $this->environment->timeout('timeout', 10),
+            );
             $process->run();
         } catch (ProcessTimedOutException) {
             throw new QrDecoderException('timeout');
@@ -51,7 +48,7 @@ class QrDecoder
 
         if (! $process->isSuccessful()) {
             $reason = is_array($response) ? ($response['error'] ?? null) : null;
-            throw new QrDecoderException(in_array($reason, ['invalid_image', 'image_too_large', 'ambiguous_image'], true) ? $reason : 'process_failed');
+            throw new QrDecoderException(in_array($reason, ['invalid_image', 'image_too_large', 'ambiguous_image', 'unsupported_animation'], true) ? $reason : 'process_failed');
         }
 
         if (! is_array($response) || ! isset($response['text']) || ! is_string($response['text'])) {

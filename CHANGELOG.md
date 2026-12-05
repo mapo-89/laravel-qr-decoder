@@ -2,6 +2,26 @@
 
 All notable changes to `laravel-qr-decoder` will be documented in this file
 
+## v4.0.0 - 2026-12-05
+
+### 💥 Breaking Changes
+- Require PHP 8.3 or newer
+
+### ✨ Features
+- Add read-only Python environment diagnostics
+- Add bilingual QR playground with previews, examples and diagnostics
+
+### 🐛 Fixes
+- Preserve exact QR text and detect distinct codes across colors and resolutions
+- Validate timeouts, process support and isolated Python installation
+
+### ⚡ Performance
+- Remove NumPy and reduce image conversions
+
+### 🔧 Chores
+- Enforce code quality, dependency audits and Chromium browser tests
+- Generate categorized release notes after exact-commit CI approval
+
 ## v3.0.0 - 2026-10-30
 
 ### 💥 Breaking Changes

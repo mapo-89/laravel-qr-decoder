@@ -2,12 +2,58 @@ name: run-tests
 
 on:
     push:
-        branches: [main, 'release/**']
+      branches: [main]
     pull_request:
         branches: [main, 'release/**']
         types: [opened, synchronize, reopened, edited, ready_for_review]
+    workflow_dispatch:
+
+concurrency:
+  group: tests-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
+    quality:
+      name: Code quality
+      runs-on: ubuntu-latest
+      permissions:
+        contents: read
+      steps:
+        - name: Checkout code
+          uses: actions/checkout@v7
+        - name: Setup PHP
+          uses: shivammathur/setup-php@v2
+          with:
+            php-version: '8.3'
+            tools: composer:v2
+            extensions: curl, mbstring, dom, fileinfo, pdo_sqlite, bcmath
+            coverage: none
+        - name: Validate Composer metadata
+          run: composer validate --strict --no-check-lock
+        - name: Install dependencies
+          run: composer update --prefer-dist --no-interaction --no-progress
+        - name: Check PSR-4 autoloading
+          run: composer check-autoload
+        - name: Check PHP formatting
+          run: composer check-style
+        - name: Analyse PHP
+          run: composer analyse
+        - name: Audit dependencies
+          run: composer audit
+        - name: Setup Python
+          uses: actions/setup-python@v7
+          with:
+            python-version: '3.12'
+            cache: pip
+            cache-dependency-path: python/requirements-dev.txt
+        - name: Install Python quality tools
+          run: |
+            python -m pip install --only-binary=:all: -r python/requirements-dev.txt
+        - name: Check Python
+          run: composer check-python
+        - name: Audit Python runtime dependencies
+          run: composer audit-python
+
     release-tooling:
         name: Commit conventions and release tooling
         runs-on: ubuntu-latest
@@ -28,13 +74,18 @@ jobs:
                 BASE_BRANCH: ${{ github.event.pull_request.base.ref }}
                 HEAD_BRANCH: ${{ github.event.pull_request.head.ref }}
                 HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+                PR_DRAFT: ${{ github.event.pull_request.draft }}
               shell: bash
               run: |
                 set -euo pipefail
                 if [ "$BASE_BRANCH" = main ]; then
                     git fetch --no-tags origin refs/heads/main:refs/remotes/origin/main
                 fi
-                node .release/branches.mjs check-pr --base "$BASE_BRANCH" --head "$HEAD_BRANCH" --ref "$HEAD_SHA" --base-ref refs/remotes/origin/main
+                args=()
+                if [ "$PR_DRAFT" = true ]; then
+                    args+=(--draft)
+                fi
+                node .release/branches.mjs check-pr --base "$BASE_BRANCH" --head "$HEAD_BRANCH" --ref "$HEAD_SHA" --base-ref refs/remotes/origin/main "${args[@]}"
             - name: Check new commit messages
               env:
                   BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
@@ -49,7 +100,7 @@ jobs:
                   node .github/scripts/releases.mjs check-commits --base "$BASE_SHA" --ref "$HEAD_SHA"
             - name: Test release tooling
               run: |
-                  node --test .release/release.test.mjs .release/changelog.test.mjs .release/branches.test.mjs
+                  node --test .release/release.test.mjs .release/changelog.test.mjs .release/branches.test.mjs .release/ci.test.mjs .release/label-prepare.test.mjs
 
     python:
         name: Python ${{ matrix.python }} - ${{ matrix.os }}
@@ -87,7 +138,7 @@ jobs:
                 framework:
                     - laravel: '12.*'
                       testbench: ^10.0
-                      php: '8.2'
+                      php: '8.3'
                     - laravel: '13.*'
                       testbench: ^11.0
                       php: '8.3'
@@ -136,3 +187,20 @@ jobs:
                   composer update --${{ matrix.stability }} --prefer-dist --no-interaction
             - name: Execute tests
               run: composer test
+            - name: Setup Node.js for browser tests
+              if: matrix.os == 'ubuntu-latest' && matrix.framework.php == '8.5'
+              uses: actions/setup-node@v7
+              with:
+                  node-version: '24'
+                  cache: npm
+                  cache-dependency-path: playground/package-lock.json
+            - name: Install browser test dependencies
+              if: matrix.os == 'ubuntu-latest' && matrix.framework.php == '8.5'
+              working-directory: playground
+              run: |
+                  npm ci
+                  npx playwright install --with-deps chromium
+            - name: Test playground in Chromium
+              if: matrix.os == 'ubuntu-latest' && matrix.framework.php == '8.5'
+              working-directory: playground
+              run: npm test

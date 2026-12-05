@@ -6,6 +6,7 @@ namespace Mapo89\QrDecoder\Console;
 
 use Illuminate\Console\Command;
 use Mapo89\QrDecoder\PythonEnvironment;
+use Mapo89\QrDecoder\QrDecoderException;
 use RuntimeException;
 use Symfony\Component\Process\Exception\ProcessTimedOutException;
 
@@ -20,8 +21,14 @@ class QrDecoderInstall extends Command
         $stage = 'create the Python environment';
         try {
             $python = $environment->python();
-            $timeout = (float) config('qr-decoder.install_timeout', 300);
+            $timeout = $environment->timeout('install_timeout', 300);
             if (! is_file($python)) {
+                $stage = 'check the base Python interpreter';
+                $binary = (string) config('qr-decoder.python_binary');
+                if (! $this->checkPython($environment, $binary, '--check-base', $timeout)) {
+                    return self::FAILURE;
+                }
+                $stage = 'create the Python environment';
                 $create = $environment->process([(string) config('qr-decoder.python_binary'), '-m', 'venv', $environment->directory()], $timeout);
                 $create->run();
                 if (! $create->isSuccessful()) {
@@ -31,9 +38,14 @@ class QrDecoderInstall extends Command
                 }
             }
 
+            $stage = 'check the Python virtual environment';
+            if (! $this->checkPython($environment, $python, '--check-install', $timeout)) {
+                return self::FAILURE;
+            }
+
             $stage = 'install QR decoder dependencies';
             $install = $environment->process([
-                $python, '-m', 'pip', 'install', '--disable-pip-version-check', '--no-input', '--only-binary=:all:',
+                $python, '-m', 'pip', '--require-virtualenv', 'install', '--disable-pip-version-check', '--no-input', '--only-binary=:all:',
                 '-r', dirname(__DIR__, 2).'/python/requirements.txt',
             ], $timeout);
             $install->run(function (string $type, string $output): void {
@@ -48,6 +60,10 @@ class QrDecoderInstall extends Command
             $this->error('Timed out while trying to '.$stage.'. Check qr-decoder.install_timeout.');
 
             return self::FAILURE;
+        } catch (QrDecoderException $error) {
+            $this->error($error->reason === 'process_unavailable' ? $error->getMessage() : 'QR decoder configuration is invalid. Check qr-decoder.python_path and positive timeout settings.');
+
+            return self::FAILURE;
         } catch (RuntimeException) {
             $this->error('Could not '.$stage.'. Check the configured Python path, executable and permissions.');
 
@@ -57,5 +73,26 @@ class QrDecoderInstall extends Command
         $this->info('QR decoder environment is ready.');
 
         return self::SUCCESS;
+    }
+
+    private function checkPython(PythonEnvironment $environment, string $python, string $mode, float $timeout): bool
+    {
+        $check = $environment->process([$python, '-B', dirname(__DIR__, 2).'/python/check_environment.py', $mode], $timeout);
+        $check->run();
+        $response = json_decode($check->getOutput(), true);
+        if ($check->isSuccessful() && is_array($response) && ($response['ready'] ?? false) === true) {
+            return true;
+        }
+
+        $reason = is_array($response) ? ($response['error'] ?? null) : null;
+        $this->error(match ($reason) {
+            'unsupported_python' => 'Python >= 3.12 is required. Choose a supported interpreter or recreate the virtual environment.',
+            'missing_venv_support' => 'The base Python interpreter lacks venv or ensurepip support.',
+            'not_virtual_environment' => 'The configured Python interpreter is not in a virtual environment. Configure a dedicated venv.',
+            'missing_pip' => 'pip is missing from the virtual environment. Repair or recreate it.',
+            default => 'Could not check the Python interpreter. Check the configured Python path, executable and permissions.',
+        });
+
+        return false;
     }
 }
