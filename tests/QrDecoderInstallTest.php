@@ -12,6 +12,8 @@ use Symfony\Component\Process\Process;
 
 final class QrDecoderInstallTest extends TestCase
 {
+    private const HEALTHY = 'echo json_encode(["python" => "3.12.16", "dependencies" => ["pillow" => "13.0.0", "zxing-cpp" => "3.2.0.post1"]]);';
+
     protected function getPackageProviders($app): array
     {
         return [QrDecoderServiceProvider::class];
@@ -20,15 +22,16 @@ final class QrDecoderInstallTest extends TestCase
     private function environment(bool $existing, array $scripts): void
     {
         $environment = $this->createPartialMock(PythonEnvironment::class, ['python', 'directory', 'process']);
-        $environment->method('python')->willReturn($existing ? PHP_BINARY : __DIR__.'/missing-python');
+        $environment->method('python')->willReturn($existing ? PHP_BINARY : __DIR__.'/missing-python', PHP_BINARY);
         $environment->method('directory')->willReturn('/test-environment/venv');
         $environment->expects($this->exactly(count($scripts)))->method('process')->willReturnCallback(
             function (array $command, float $timeout) use (&$scripts): Process {
-                $this->assertSame(300.0, $timeout);
+                $doctor = count($command) === 3 && $command[1] === '-B';
+                $this->assertSame($doctor ? 10.0 : 300.0, $timeout);
                 $script = array_shift($scripts);
                 if (($command[2] ?? null) === 'venv') {
                     $this->assertSame(['-m', 'venv', '/test-environment/venv'], array_slice($command, 1));
-                } elseif (in_array(end($command), ['--check-base', '--check-install'], true)) {
+                } elseif ($doctor || in_array(end($command), ['--check-base', '--check-install'], true)) {
                     $this->assertSame('-B', $command[1]);
                     $this->assertSame(realpath(__DIR__.'/../python/check_environment.py'), realpath($command[2]));
                 } else {
@@ -45,16 +48,33 @@ final class QrDecoderInstallTest extends TestCase
 
     public function test_creates_an_environment_and_installs_dependencies(): void
     {
-        $this->environment(false, ['echo json_encode(["ready" => true]);', 'exit(0);', 'echo json_encode(["ready" => true]);', 'echo "Dependencies installed";']);
+        $this->environment(false, ['echo json_encode(["ready" => true]);', 'exit(0);', 'echo json_encode(["ready" => true]);', 'echo "Dependencies installed";', self::HEALTHY]);
         $this->artisan('qr-decoder:install')->expectsOutputToContain('QR decoder environment is ready.')->assertExitCode(0);
     }
 
     public function test_repeated_installation_reuses_an_existing_environment(): void
     {
         for ($attempt = 0; $attempt < 2; $attempt++) {
-            $this->environment(true, ['echo json_encode(["ready" => true]);', 'exit(0);']);
+            $this->environment(true, ['echo json_encode(["ready" => true]);', 'exit(0);', self::HEALTHY]);
             $this->artisan('qr-decoder:install')->assertExitCode(0);
         }
+    }
+
+    public function test_reports_failure_when_installation_self_test_fails(): void
+    {
+        $this->environment(true, ['echo json_encode(["ready" => true]);', 'exit(0);', 'echo json_encode(["error" => "self_test_failed"]); exit(1);']);
+        $this->artisan('qr-decoder:install')
+            ->expectsOutputToContain('The QR decoder self-test failed.')
+            ->expectsOutputToContain('Installation did not pass the QR decoder self-test.')
+            ->doesntExpectOutputToContain('QR decoder environment is ready.')
+            ->assertExitCode(1);
+    }
+
+    public function test_rejects_invalid_decode_timeout_before_installing(): void
+    {
+        config(['qr-decoder.timeout' => 0]);
+        $this->environment(false, []);
+        $this->artisan('qr-decoder:install')->expectsOutputToContain('positive timeout settings')->assertExitCode(1);
     }
 
     public function test_reports_creation_failure(): void

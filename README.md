@@ -105,8 +105,8 @@ The environment variables are optional:
 | --- | --- | --- |
 | `QR_DECODER_PYTHON_PATH` | `<application>/python/qr-decoder` | Parent directory containing `venv`; an existing virtual environment directory is also accepted. |
 | `QR_DECODER_PYTHON_BINARY` | `python3` on Linux, `python` on Windows | Python >= 3.12 executable used to create the environment. Use an executable path without command-line arguments. |
-| `QR_DECODER_TIMEOUT` | `10` | Timeout in seconds for one decode operation. |
-| `QR_DECODER_INSTALL_TIMEOUT` | `300` | Timeout in seconds for each installation step. |
+| `QR_DECODER_TIMEOUT` | `10` | Timeout in seconds for one decode operation or the Doctor self-test, including the installer’s final verification. |
+| `QR_DECODER_INSTALL_TIMEOUT` | `300` | Timeout in seconds for each environment setup and dependency installation step before the final self-test. |
 
 Both timeouts must be positive, finite numbers of seconds; fractional values
 such as `0.5` are supported. Zero, negative and nonnumeric values are rejected
@@ -127,6 +127,7 @@ This command will:
 - Verify the existing interpreter belongs to a virtual environment and has pip
 - Refuse to install into a non-virtual Python installation
 - Install all required Python dependencies
+- Run the actual decoder self-test and report success only if it passes
 - Work on Windows and Linux
 
 ### Check an installation
@@ -141,7 +142,8 @@ versions, native module imports and a
 real QR decode of a bundled independent fixture. It prints versions on success
 and actionable errors with a nonzero exit code on failure. It does not create
 or repair environments, install packages or contact package indexes. Run it
-after installation or an upgrade. To repair dependency drift, rerun the installer;
+independently whenever diagnostics are needed; the installer runs it automatically.
+To repair dependency drift, rerun the installer;
 to replace an unsupported interpreter, recreate the virtual environment first.
 
 ## Usage
@@ -299,7 +301,10 @@ as supported by the selected PHP and Laravel versions. The PHP CI jobs also inst
 Python 3.12 and exercise Laravel → Python → QR decoding and both wrapper path
 layouts. Locally, real-image PHP tests skip when no virtual environment is present;
 set `QR_DECODER_TEST_VENV` to an existing environment directory to use a different
-location. A present but broken environment fails the tests.
+location. A present but broken environment fails the tests. Run
+`composer test-install` separately to verify a fresh installation, a real decode
+and repeated installation in an isolated temporary environment. This test needs
+network access and runs in CI on Linux and Windows.
 
 The image tests also use committed Segno fixtures independently of zxing-cpp
 and cover rotation, low contrast, a small logo and mixed-size codes in large

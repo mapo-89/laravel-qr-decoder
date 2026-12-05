@@ -2,6 +2,19 @@
 
 All notable changes to `laravel-qr-decoder` will be documented in this file
 
+## v4.0.1 - 2026-12-05
+
+### 🐛 Fixes
+- Verify the decoder after installation
+
+### 🔒 Security
+- Enforce npm dependency audits in CI
+
+### 🔧 Chores
+- Update Playwright to 1.65.2
+- Update Ruff to 0.17.6
+- Exercise real installations in CI
+
 ## v4.0.0 - 2026-12-05
 
 ### 💥 Breaking Changes
