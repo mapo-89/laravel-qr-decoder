@@ -46,9 +46,35 @@ straight on `release/X.Y.Z`, including multiple implementation or fix commits.
 Those direct commits remain separate; they do not have to be squashed. Mixing
 direct commits with squashed feature branches is supported. Ordinary work commits
 leave version metadata and CHANGELOG.md unchanged. Collect the release scope
-first, then run `prepare` once as a finalization step before the release PR merge.
+first, validate the exact implementation SHA through a draft release PR, then run
+`prepare` once after its complete CI is green.
 Do not run it after every commit or just to keep a working branch prepared.
 The entire release still reaches main through one --no-ff merge commit.
+
+### CI before version preparation
+
+Application CI and release policy run for pull requests and pushes to main.
+Release-branch pushes do not start a second copy of the PR checks. CI for a
+branch without a pull request can be started with workflow_dispatch. Exact
+release PR checks and main push checks remain required by the release gates.
+Both workflows cancel superseded runs for the same workflow and Git ref.
+Different pull requests and branches keep independent check groups.
+
+Keep the release PR in draft while collecting changes. Run all application,
+quality and release-policy checks on its exact implementation SHA first. Only
+when the final scope and those checks are green, run `prepare` once. Push the
+prepared metadata commit, mark the PR ready, and require fresh checks plus review
+before the authorized merge. Do not prepare after each failed CI attempt.
+
+`branch_workflow.prepare_ci.workflows` lists every required workflow for this
+repository: `main.yml`. `prepare` checks each latest PR run for the current SHA and
+release branch before changing files or creating a version commit. Missing,
+pending, failed, cancelled or skipped CI blocks preparation; an older success
+cannot hide a newer failure. An unchanged prepared tip remains an idempotent
+no-op. Late fixes require new green draft CI before another final preparation;
+no pushed history is rewritten automatically.
+
+GitHub checks use an authenticated GitHub CLI (`gh`) with Actions read access.
 
 ### Preparing an explicitly requested release
 
@@ -65,7 +91,7 @@ node .release/branches.mjs start --version 2.0.1
 git merge --squash feature/example
 git commit -m '✨ Feature: Add example capability'
 # Continue normal work commits without regenerating the changelog.
-# Once all intended changes are integrated and the release is being finalized:
+# After authorized push and successful full CI on a draft release PR:
 node .release/branches.mjs prepare
 ```
 
@@ -109,7 +135,8 @@ main; an exact input version must match it. A manual dispatch cannot bypass the
 release-merge checks or synthesize another release. For the QR package, successful
 `run-tests` push CI remains required for the exact merge commit.
 
-PRs targeting main must come from a prepared `release/X.Y.Z` branch.
+PRs targeting main must come from `release/X.Y.Z`. Draft release PRs may run full
+CI before preparation; ready PRs still require a prepared release tip.
 The policy job fetches the current remote main tip and passes it explicitly to
 `check-pr --base-ref`; it does not rely on a potentially stale local main branch.
 If that fetched tip is missing from the release branch, CI fails before merging.
@@ -163,7 +190,7 @@ for compatibility. Preserve historical tags and old version entries.
 ### Checks
 
 ```bash
-node --test .release/release.test.mjs .release/changelog.test.mjs .release/branches.test.mjs
+node --test .release/release.test.mjs .release/changelog.test.mjs .release/branches.test.mjs .release/ci.test.mjs
 node .release/release.mjs notes --version 2.0.1
 ```
 
@@ -209,3 +236,36 @@ GitHub uses `.github/dependabot.yml`. After this configuration reaches the
 repository default branch, enable Dependabot/version updates in repository settings
 if disabled. Private registries need dedicated Dependabot secrets and registry
 configuration; do not copy local Composer/npm or CLI credentials into the repository.
+
+## Label-gesteuerte Versionsvorbereitung
+
+`branch_workflow.prepare_label` bindet `release-ready` an die konkrete Label-ID.
+Hier wird das gleichnamige Repository-Label verwendet. Ein gleichnamiges Label mit einer anderen ID erteilt keine Freigabe.
+Bei bewusstem Neuerstellen muss die Konfiguration angepasst werden.
+
+1. Den Umfang auf `release/X.Y.Z` abschließen und geprüfte Notes in
+   `.release/notes.md` mit dem Titel `# Release-Notes X.Y.Z` committen.
+   Sprache und Kategorien folgen der bestehenden Release-Konfiguration.
+2. Den PR gegen `main` als Draft offen halten und vollständige erfolgreiche
+   PR-CI auf genau diesem fachlichen Commit abwarten.
+3. `release-ready` durch einen Benutzer mit Schreib- oder Adminrechten setzen.
+   `release-prepare.yml` prüft Rechte, Label, Quellstand und CI, erzeugt den finalen
+   Versions-/Changelog-Commit und pusht ihn auf den bestehenden Release-Branch.
+4. Den PR zur Prüfung freigeben und frische CI für den Versionscommit abwarten.
+   Eventuell erforderliche Workflow-Freigaben bestätigen. Ein Push mit dem
+   eingebauten Job-Token startet nicht auf jedem Host neue CI.
+   Erst danach Review und den separat beauftragten Merge abschließen.
+
+Bei zu früh gesetztem Label entsteht kein Versionscommit. Nach grüner CI das
+Label erneut setzen oder den Prepare-Workflow auf dem **Release-Branch** mit
+`pr_number` starten. Bei Workflowfehlern keine manuelle Vorbereitung als stillen
+Ersatz ausführen. Fachliche Folgecommits entziehen die Freigabe und benötigen
+neue CI und Freigabe. Der erzeugte Versionscommit behält sie nur mit Nachweis
+zum direkten Quellstand und unveränderten Dateimodi; projektspezifisch erzeugte
+Versionsmetadaten werden an den exakten erzeugten Commit gebunden. Wiederholtes
+Ausführen erzeugt keinen weiteren Versionscommit. Fork-PRs und Benutzer ohne
+Schreibrechte können keine Vorbereitung auslösen.
+
+Merge, Veröffentlichung und Deployment bleiben separate, explizit beauftragte
+Schritte; das Label veröffentlicht nichts. Der Workflow verwendet ausschließlich
+kurzlebige Repository-Tokens und benötigt keine zusätzlichen Publisher-Secrets.

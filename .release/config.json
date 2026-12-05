@@ -11,6 +11,18 @@
     ],
     "branch_workflow": {
         "main": "main",
-        "release_prefix": "release/"
+        "release_prefix": "release/",
+        "prepare_ci": {
+            "workflows": [
+                "main.yml"
+            ],
+            "repository": "mapo-89/laravel-qr-decoder"
+        },
+        "prepare_label": {
+            "scope": "repository",
+            "name": "release-ready",
+            "id": 13030588824
+        },
+        "prepare_notes": ".release/notes.md"
     }
 }
