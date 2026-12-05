@@ -1,9 +1,8 @@
 import json
 import sys
 
-import numpy as np
-from PIL import Image, ImageOps, UnidentifiedImageError
 import zxingcpp
+from PIL import Image, ImageOps, UnidentifiedImageError
 
 
 class DecodeError(Exception):
@@ -22,7 +21,9 @@ def on_white(pil_img):
 
 def try_decode(pil_img):
     results = zxingcpp.read_barcodes(
-        np.asarray(on_white(pil_img)), formats=zxingcpp.BarcodeFormat.QRCode
+        on_white(pil_img),
+        formats=zxingcpp.BarcodeFormat.QRCode,
+        text_mode=zxingcpp.TextMode.Plain,
     )
     values = {result.text for result in results}
     if len(values) > 1:
@@ -41,12 +42,20 @@ def decode(path):
     with Image.open(path) as source:
         if source.width * source.height > 16777216:
             raise DecodeError("image_too_large")
+        if getattr(source, "is_animated", False):
+            raise DecodeError("unsupported_animation")
         image = on_white(ImageOps.exif_transpose(source))
+        # Preserve small codes in large images before resampling destroys modules.
+        values = {try_decode(image)} - {""}
+        large = image.width > 2048 or image.height > 2048
         image.thumbnail((2048, 2048), Image.Resampling.LANCZOS)
-        result = try_decode(image)
-        if not result:
-            result = try_decode(preprocess(image))
-        return result
+        if large:
+            values.update({try_decode(image)} - {""})
+        if not values:
+            values.update({try_decode(preprocess(image))} - {""})
+        if len(values) > 1:
+            raise DecodeError("ambiguous_image")
+        return next(iter(values), "")
 
 
 def main():
