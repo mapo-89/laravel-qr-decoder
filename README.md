@@ -34,7 +34,8 @@ This package wraps a Python decoder inside a virtual environment and exposes a c
 * Laravel 12 or 13
 * Python >= 3.12
 
-Version 3 requires Python 3.12 or newer and uses NumPy 2.5.4.
+Version 3 requires Python 3.12 or newer. The exact decoder dependencies are
+pinned in [`python/requirements.txt`](python/requirements.txt).
 When upgrading from version 2, recreate any virtual environment created with
 Python 3.11 using Python 3.12 or newer, then rerun `php artisan qr-decoder:install`.
 Set `QR_DECODER_PYTHON_BINARY` to the newer interpreter before creating the environment.
