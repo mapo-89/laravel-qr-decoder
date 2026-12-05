@@ -16,12 +16,12 @@ def on_white(pil_img):
         rgba = pil_img.convert("RGBA")
         background = Image.new("RGBA", rgba.size, "white")
         return Image.alpha_composite(background, rgba).convert("RGB")
-    return pil_img.convert("RGB")
+    return pil_img if pil_img.mode == "RGB" else pil_img.convert("RGB")
 
 
 def try_decode(pil_img):
     results = zxingcpp.read_barcodes(
-        on_white(pil_img),
+        pil_img,
         formats=zxingcpp.BarcodeFormat.QRCode,
         text_mode=zxingcpp.TextMode.Plain,
     )
@@ -32,10 +32,10 @@ def try_decode(pil_img):
 
 
 def preprocess(pil_img):
-    image = on_white(pil_img).convert("L")
+    image = pil_img.convert("L")
     image = image.resize((image.width * 2, image.height * 2), Image.Resampling.LANCZOS)
     image = ImageOps.autocontrast(image)
-    return image.point(lambda pixel: 255 if pixel > 140 else 0).convert("RGB")
+    return image.point(lambda pixel: 255 if pixel > 140 else 0)
 
 
 def decode(path):
