@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { fixture } from './fixture.mjs'
 import { checkPullRequest, mergeRelease, prepareRelease, startRelease } from './branches.mjs'
@@ -102,14 +102,15 @@ test('a bump request starts the next release even when main is already tagged', 
     assert.equal(startRelease(), 'release/1.0.1')
 })
 
-test('reviewed translated notes are kept as the single publication source', context => {
+test('release preparation uses automatic notes and rejects manual notes overrides', context => {
     const f = setup(context); feature(f); startRelease('1.1.0')
     f.git('merge', '--squash', 'feature/first'); f.commit('✨ Feature: Add first')
-    const file = f.directory + '/.git/reviewed.md'; writeFileSync(file, '### ✨ Neue Funktionen\n- Erstes Feature hinzugefügt.\n')
-    // Keep input notes outside the worktree to enforce a clean release preparation.
-    prepareRelease(file)
-    const expected = preparedNotes('HEAD', '1.1.0')
-    assert.ok(expected.includes('hinzugefügt'))
+    const before = f.git('rev-parse', 'HEAD')
+    const result = f.cli(script, ['prepare', '--notes-file', 'ignored.md'])
+    assert.notEqual(result.status, 0)
+    assert.equal(f.git('rev-parse', 'HEAD'), before)
+    prepareRelease()
+    assert.match(preparedNotes('HEAD', '1.1.0'), /Add first/)
     f.git('switch', 'main'); mergeRelease('1.1.0')
     assert.equal(planRelease('push').version, '1.1.0')
 })
@@ -247,4 +248,46 @@ test('fixtures isolate CI environment from direct planner calls and restore it a
         if (inherited === undefined) delete process.env.GITHUB_REF
         else process.env.GITHUB_REF = inherited
     }
+})
+
+test('draft release PRs can validate changes before preparation without relaxing ready PRs or publication', context => {
+    const f = setup(context)
+    startRelease('1.1.0'); f.commit('🐛 Fix: Finish implementation before versioning')
+    const args = ['check-pr', '--base', 'main', '--head', 'release/1.1.0', '--base-ref', 'main']
+    assert.equal(f.cli(script, [...args, '--draft']).status, 0)
+    assert.equal(f.cli(script, args).status, 1)
+    assert.throws(() => verifyPreparedRelease('HEAD', '1.1.0'))
+    assert.throws(() => checkPullRequest('main', 'feature/example', 'HEAD', 'main', true))
+    f.git('switch', 'main'); f.commit('🐛 Fix: Advance main')
+    f.git('switch', 'release/1.1.0')
+    assert.equal(f.cli(script, [...args, '--draft']).status, 1, 'Draft PRs must still include current main')
+})
+
+test('preparation waits for the latest exact-commit PR CI success before changing files or creating commits', context => {
+    const f = setup(context)
+    f.configure({ hosting: 'github', tag_prefix: 'v', branch_workflow: { main: 'main', release_prefix: 'release/', prepare_ci: { workflow: 'main.yml' } }, version_files: [{ path: 'version.json', keys: ['version'] }] })
+    f.git('add', '.release/config.json'); f.commit('🔧 Chore: Require green preparation CI')
+    startRelease('1.1.0'); f.commit('✨ Feature: Complete release scope')
+    const before = f.git('rev-parse', 'HEAD')
+    const bin = f.directory + '/.git/bin'
+    mkdirSync(bin)
+    const originalPath = process.env.PATH
+    process.env.PATH = bin + ':' + originalPath
+    context.after(() => { process.env.PATH = originalPath })
+    const success = { headSha: before, headBranch: 'release/1.1.0', event: 'pull_request', status: 'completed', conclusion: 'success' }
+    const mock = runs => writeFileSync(bin + '/gh', '#!/usr/bin/env node\nprocess.stdout.write(' + JSON.stringify(JSON.stringify(runs)) + ')\n', { mode: 0o755 })
+
+    for (const runs of [[], [{ ...success, headSha: '0'.repeat(40) }], [{ ...success, headBranch: 'feature/other' }], [{ ...success, event: 'push' }], [{ ...success, status: 'in_progress', conclusion: '' }, success], [{ ...success, conclusion: 'failure' }, success], [{ ...success, conclusion: 'cancelled' }]]) {
+        mock(runs)
+        assert.throws(() => prepareRelease(), /successful release PR CI/)
+        assert.equal(f.git('rev-parse', 'HEAD'), before)
+        assert.equal(f.git('status', '--porcelain'), '')
+        assert.equal(JSON.parse(readFileSync('version.json', 'utf8')).version, '1.0.0')
+    }
+
+    mock([success]); prepareRelease()
+    const prepared = f.git('rev-parse', 'HEAD')
+    verifyPreparedRelease('HEAD', '1.1.0')
+    mock([]); prepareRelease()
+    assert.equal(f.git('rev-parse', 'HEAD'), prepared, 'An unchanged prepared tip is an idempotent no-op')
 })

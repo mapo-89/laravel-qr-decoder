@@ -30,11 +30,17 @@ This package wraps a Python decoder inside a virtual environment and exposes a c
 
 ## Requirements
 
-* PHP >= 8.2
+* PHP >= 8.3 with `proc_open` available
 * Laravel 12 or 13
-* Python >= 3.12
+* Python >= 3.12 with `venv`, `ensurepip` and pip support
 
-Version 3 requires Python 3.12 or newer and uses NumPy 2.5.4.
+Version 4 requires PHP 8.3 or newer; PHP 8.2 is no longer supported. Upgrade PHP
+for web requests, queue workers, CLI commands and deployment jobs before upgrading
+the package from version 3. Version 3 introduced Python 3.12 as the minimum.
+The exact decoder dependencies are
+pinned in [`python/requirements.txt`](python/requirements.txt). The runtime uses Pillow
+and zxing-cpp, without NumPy. Existing environments may retain an unused NumPy
+installation; a fresh environment installs only the required packages.
 When upgrading from version 2, recreate any virtual environment created with
 Python 3.11 using Python 3.12 or newer, then rerun `php artisan qr-decoder:install`.
 Set `QR_DECODER_PYTHON_BINARY` to the newer interpreter before creating the environment.
@@ -43,10 +49,17 @@ Set `QR_DECODER_PYTHON_BINARY` to the newer interpreter before creating the envi
 
 ## Installation
 
-### Install the package (local / path repository)
+### Install from Packagist (recommended)
+
+```bash
+composer require mapo-89/laravel-qr-decoder
+```
+
+No custom Composer repository is needed for published versions.
+
+### Optional: develop with a local path repository
 
 ```json
-// composer.json
 {
   "repositories": [
     {
@@ -81,8 +94,8 @@ Edit `config/qr-decoder.php`:
 return [
     'python_path' => env('QR_DECODER_PYTHON_PATH', base_path('python/qr-decoder')),
     'python_binary' => env('QR_DECODER_PYTHON_BINARY', PHP_OS_FAMILY === 'Windows' ? 'python' : 'python3'),
-    'timeout' => (int) env('QR_DECODER_TIMEOUT', 10),
-    'install_timeout' => (int) env('QR_DECODER_INSTALL_TIMEOUT', 300),
+    'timeout' => env('QR_DECODER_TIMEOUT', 10),
+    'install_timeout' => env('QR_DECODER_INSTALL_TIMEOUT', 300),
 ];
 ```
 
@@ -95,6 +108,11 @@ The environment variables are optional:
 | `QR_DECODER_TIMEOUT` | `10` | Timeout in seconds for one decode operation. |
 | `QR_DECODER_INSTALL_TIMEOUT` | `300` | Timeout in seconds for each installation step. |
 
+Both timeouts must be positive, finite numbers of seconds; fractional values
+such as `0.5` are supported. Zero, negative and nonnumeric values are rejected
+as `invalid_configuration` instead of disabling the timeout. Update older
+published config files to remove the integer casts.
+
 After changing environment variables in a deployment using Laravel's configuration
 cache, rebuild it with `php artisan config:cache`.
 
@@ -104,9 +122,27 @@ cache, rebuild it with `php artisan config:cache`.
 php artisan qr-decoder:install
 ```
 This command will:
-- Create a Python virtual environment in the configured path
+- Check the Python version and venv support before creating an environment
+- Create a Python virtual environment in the configured path when needed
+- Verify the existing interpreter belongs to a virtual environment and has pip
+- Refuse to install into a non-virtual Python installation
 - Install all required Python dependencies
 - Work on Windows and Linux
+
+### Check an installation
+
+```bash
+php artisan qr-decoder:doctor
+```
+
+This read-only command validates the timeout configuration, Python >= 3.12,
+virtual environment and pip availability, the exact installed runtime dependency
+versions, native module imports and a
+real QR decode of a bundled independent fixture. It prints versions on success
+and actionable errors with a nonzero exit code on failure. It does not create
+or repair environments, install packages or contact package indexes. Run it
+after installation or an upgrade. To repair dependency drift, rerun the installer;
+to replace an unsupported interpreter, recreate the virtual environment first.
 
 ## Usage
 
@@ -131,22 +167,19 @@ $result = app(QrDecoder::class)->decode(
 public function uploadAndDecode(Request $request, QrDecoder $decoder)
 {
     $request->validate([
-        'qrpng' => ['required', 'file', 'mimes:png', 'max:5120'],
+        'qr_image' => ['required', 'image', 'mimes:png,jpg,jpeg,webp', 'max:5120'],
     ]);
 
-    // Store temporarily
-    $path = $request->file('qrpng')->store('qr-decoder');
-    $fullPath = storage_path('app/private/' . $path);
-
     try {
-        $result = $decoder->decode($fullPath);
+        // Decode PHP's local upload file before the request ends. No Storage disk
+        // or additional persistent copy is needed; PHP cleans up the upload.
+        $result = $decoder->decode($request->file('qr_image')->getPathname());
     } catch (\Mapo89\QrDecoder\QrDecoderException $e) {
-        $result = null;
-        // Handle error if needed
-    } finally {
-        if (file_exists($fullPath)) {
-            @unlink($fullPath);
-        }
+        $status = in_array($e->reason, [
+            'unreadable_image', 'invalid_image', 'unsupported_animation', 'image_too_large', 'ambiguous_image',
+        ], true) ? 422 : 503;
+
+        return response()->json(['error' => $e->reason], $status);
     }
 
     return response()->json(['result' => $result]);
@@ -159,12 +192,20 @@ public function uploadAndDecode(Request $request, QrDecoder $decoder)
 ### Results and errors
 
 `decode()` returns the QR text exactly as decoded, including leading and trailing
-spaces, tabs and newlines. An image without a QR code returns an empty string.
+spaces, tabs, newlines and control characters. The result is decoded text,
+not a raw binary payload API. An image without a QR code returns an empty string.
 Images with different QR payloads are rejected, including payloads that differ
 only in whitespace. Repeated copies of the same payload are accepted.
 
+Only single-frame images are accepted; animated PNG and WebP return
+`unsupported_animation` instead of silently ignoring later frames.
 PNG transparency is composed onto a white background. Images are limited to
-16,777,216 pixels and resized to at most 2048 × 2048 before detection.
+16,777,216 pixels. Detection first uses the original resolution so small QR codes
+are preserved. Large images are also checked at at most 2048 × 2048; distinct
+results across resolutions are rejected. If neither pass finds a code, a bounded
+preprocessing pass improves contrast and enlarges the reduced image. Like any
+image detector, the decoder cannot guarantee detection of every damaged or
+obscured code; ambiguity checks apply to detected payloads.
 
 Failures throw `Mapo89\QrDecoder\QrDecoderException`, which extends
 `RuntimeException`. Its public `reason` property identifies the cause:
@@ -173,9 +214,11 @@ Failures throw `Mapo89\QrDecoder\QrDecoderException`, which extends
 | --- | --- |
 | `unreadable_image` | The image path is missing or unreadable. |
 | `missing_environment` | Run `php artisan qr-decoder:install`. |
-| `invalid_configuration` | The configured Python path is empty or invalid. |
+| `invalid_configuration` | The Python path or timeout configuration is invalid. |
+| `process_unavailable` | PHP process support (`proc_open`) is unavailable. |
 | `timeout` | Decoding exceeded the configured timeout. |
 | `invalid_image` | The image is invalid or unsupported. |
+| `unsupported_animation` | The image has multiple animation frames. |
 | `image_too_large` | The image exceeds the pixel limit. |
 | `ambiguous_image` | More than one distinct QR payload was detected. |
 | `invalid_response` | Python returned an unexpected response. |
@@ -200,8 +243,8 @@ public function decode(QrDecoder $decoder)
 return [
     'python_path' => env('QR_DECODER_PYTHON_PATH', base_path('python/qr-decoder')),
     'python_binary' => env('QR_DECODER_PYTHON_BINARY', PHP_OS_FAMILY === 'Windows' ? 'python' : 'python3'),
-    'timeout' => (int) env('QR_DECODER_TIMEOUT', 10),
-    'install_timeout' => (int) env('QR_DECODER_INSTALL_TIMEOUT', 300),
+    'timeout' => env('QR_DECODER_TIMEOUT', 10),
+    'install_timeout' => env('QR_DECODER_INSTALL_TIMEOUT', 300),
 ];
 ```
 
@@ -232,6 +275,8 @@ laravel-qr-decoder/
 
 ### Testing
 
+Run `composer qa` for all quality checks; see [CONTRIBUTING](CONTRIBUTING.md#quality-checks) for tool setup.
+
 Install the development dependencies:
 
 ```bash
@@ -255,6 +300,10 @@ Python 3.12 and exercise Laravel → Python → QR decoding and both wrapper pat
 layouts. Locally, real-image PHP tests skip when no virtual environment is present;
 set `QR_DECODER_TEST_VENV` to an existing environment directory to use a different
 location. A present but broken environment fails the tests.
+
+The image tests also use committed Segno fixtures independently of zxing-cpp
+and cover rotation, low contrast, a small logo and mixed-size codes in large
+images. See [fixture provenance](python/fixtures/README.md).
 
 The service provider uses [Spatie Laravel Package Tools](https://github.com/spatie/laravel-package-tools)
 to register configuration and the `qr-decoder:install` command. Laravel discovers the
@@ -326,10 +375,14 @@ remain project-specific.
 Feature branches start from main and are squash-merged into release/X.Y.Z.
 Alternatively or additionally, commit directly on release/X.Y.Z; these commits
 remain separate and do not require squashing. Ordinary commits do not rewrite
-version metadata or CHANGELOG.md. Once the release scope is complete, run
-`node .release/branches.mjs prepare` once to collect all changes on that branch.
-If more commits follow, refresh preparation and checks together at finalization,
-rather than after each commit. Then merge the prepared release into main
+version metadata or CHANGELOG.md. Once the release scope is complete, wait for
+full CI on the exact draft PR head. A repository writer then applies
+`release-ready`; the workflow generates notes from categorized commits since the
+previous release and creates the version/changelog commit. No manual notes file
+is needed. Do not run
+`prepare` manually as a replacement. Mark the PR ready and require fresh checks.
+Further implementation commits need new CI and label approval at finalization.
+Then merge the prepared release into main
 through a reviewed PR using a merge commit titled `🚀 Release: X.Y.Z`.
 Direct pushes/local merges to main and administrator bypasses are forbidden.
 Publish the tested merge commit, then remove the fully integrated release branch

@@ -46,9 +46,38 @@ straight on `release/X.Y.Z`, including multiple implementation or fix commits.
 Those direct commits remain separate; they do not have to be squashed. Mixing
 direct commits with squashed feature branches is supported. Ordinary work commits
 leave version metadata and CHANGELOG.md unchanged. Collect the release scope
-first, then run `prepare` once as a finalization step before the release PR merge.
+first, validate the exact implementation SHA through a draft release PR, then
+apply `release-ready` once after its complete CI is green. The workflow runs
+`prepare`; manual preparation is not the release approval path.
 Do not run it after every commit or just to keep a working branch prepared.
 The entire release still reaches main through one --no-ff merge commit.
+
+### CI before version preparation
+
+Application CI and release policy run for pull requests and pushes to main.
+Release-branch pushes do not start a second copy of the PR checks. CI for a
+branch without a pull request can be started with workflow_dispatch. Exact
+release PR checks and main push checks remain required by the release gates.
+Application CI cancels superseded runs for the same workflow and Git ref.
+Different pull requests and branches keep independent check groups. Preparation
+runs are serialized per PR and are not cancelled during a metadata write.
+
+Keep the release PR in draft while collecting changes. Run all application,
+quality and release-policy checks on its exact implementation SHA first. Only
+when the final scope and those checks are green, apply `release-ready` once. The
+workflow pushes the prepared metadata commit. Mark the PR ready and require
+fresh checks plus review before the authorized merge. Do not prepare after each
+failed CI attempt.
+
+`branch_workflow.prepare_ci.workflows` lists every required workflow for this
+repository: `main.yml`. `prepare` checks each latest PR run for the current SHA and
+release branch before changing files or creating a version commit. Missing,
+pending, failed, cancelled or skipped CI blocks preparation; an older success
+cannot hide a newer failure. An unchanged prepared tip remains an idempotent
+no-op. Late fixes require new green draft CI before another final preparation;
+no pushed history is rewritten automatically.
+
+GitHub checks use an authenticated GitHub CLI (`gh`) with Actions read access.
 
 ### Preparing an explicitly requested release
 
@@ -65,19 +94,23 @@ node .release/branches.mjs start --version 2.0.1
 git merge --squash feature/example
 git commit -m '✨ Feature: Add example capability'
 # Continue normal work commits without regenerating the changelog.
-# Once all intended changes are integrated and the release is being finalized:
-node .release/branches.mjs prepare
+# Preview the automatically generated notes if desired:
+node .release/release.mjs notes --version 2.0.1
+# After authorized push and successful full CI on the exact draft release PR head:
+# A repository writer applies the configured release-ready label in GitHub.
+# The workflow runs prepare; do not invoke it manually as a replacement.
 ```
 
 `prepare` synchronizes the declared project version files and writes CHANGELOG.md
 using the shared release-note categories, then creates a metadata commit on the
 release branch. Run the project-specific checks on that prepared branch. If late
 fixes are needed, commit them normally and collect any further changes first.
-When the release is ready again, rerun `prepare` and checks once before merging;
-do not regenerate metadata after each intermediate fix. This refreshes only the
-untagged version. Existing
-published changelog entries remain immutable. To supply reviewed or translated
-notes, run `prepare --notes-file FILE` with a file outside the repository.
+When the release is ready again, renew label approval and checks once before
+merging; do not regenerate metadata after each intermediate fix. This refreshes
+only the untagged version. Existing published changelog entries remain immutable.
+Release notes are generated from categorized commits since the last release.
+No manual notes file or preparation override is supported. The configured
+language controls the category headings; commit summaries remain unchanged.
 
 Push the release branch only when authorized. Open a PR targeting main, wait
 for review and all required checks, and merge it on GitHub using a **merge commit**
@@ -88,7 +121,8 @@ The former `branches.mjs merge` command is disabled. Local merge fixtures in the
 release-tooling tests are isolated test repositories, not a publication path.
 
 If main advances, integrate it into the release branch, resolve conflicts there,
-prepare again and rerun CI. Require an up-to-date base through branch protection
+wait for full CI, renew label approval and rerun CI. Require an up-to-date base
+through branch protection
 so a later main update invalidates stale checks. The release tag identifies the
 successfully tested merge, regardless of whether the source branch still exists.
 Inspect releases with `git log --first-parent main` and individual release work
@@ -109,17 +143,22 @@ main; an exact input version must match it. A manual dispatch cannot bypass the
 release-merge checks or synthesize another release. For the QR package, successful
 `run-tests` push CI remains required for the exact merge commit.
 
-PRs targeting main must come from a prepared `release/X.Y.Z` branch.
+PRs targeting main must come from `release/X.Y.Z`. Draft release PRs may run full
+CI before preparation; ready PRs still require a prepared release tip.
 The policy job fetches the current remote main tip and passes it explicitly to
 `check-pr --base-ref`; it does not rely on a potentially stale local main branch.
 If that fetched tip is missing from the release branch, CI fails before merging.
-Require an up-to-date PR base in hosted branch protection to cover main advancing
-after a policy check has finished. Feature and
-Dependabot PRs belong on the active release branch and are squash-merged there.
+The active main ruleset requires all 15 application, quality and policy checks,
+an up-to-date base and merge commits only, without bypass actors. Zero required
+approving reviews supports the solo maintainer while retaining PRs and CI.
+Update the hosted required-check names alongside any intentional matrix changes.
+The strict base requirement covers main advancing after a policy check finishes.
+Feature and Dependabot PRs belong on the active release branch and are
+squash-merged there.
 Retarget automatically opened dependency PRs from main before merging them;
 there is no fixed versioned release target in Dependabot configuration.
-Repository branch-protection rules should require the release-policy check and
-allow merge commits; configuring those hosted settings is a separate admin step.
+These hosted settings are maintained separately from the workflow files; a
+workflow change alone does not update GitHub protection.
 
 ### Cleanup after a successful release
 
@@ -163,7 +202,7 @@ for compatibility. Preserve historical tags and old version entries.
 ### Checks
 
 ```bash
-node --test .release/release.test.mjs .release/changelog.test.mjs .release/branches.test.mjs
+node --test .release/release.test.mjs .release/changelog.test.mjs .release/branches.test.mjs .release/ci.test.mjs
 node .release/release.mjs notes --version 2.0.1
 ```
 
@@ -199,7 +238,7 @@ because the weekly version-update window is closed.
 Squash each reviewed dependency PR through its hosted PR into the active release
 branch with a meaningful categorized commit. Direct pushes to main and bot
 auto-merges are not part of this process. Collect dependency PRs with the other
-release work, then run `node .release/branches.mjs prepare` once at finalization.
+release work, then grant label approval once at finalization after exact-head CI.
 If later commits follow, refresh it at the next finalization, not after each PR.
 Merge the release itself through a PR with a merge commit,
 then retain its immutable tag and retire the released branch after successful
@@ -209,3 +248,37 @@ GitHub uses `.github/dependabot.yml`. After this configuration reaches the
 repository default branch, enable Dependabot/version updates in repository settings
 if disabled. Private registries need dedicated Dependabot secrets and registry
 configuration; do not copy local Composer/npm or CLI credentials into the repository.
+
+## Label-gesteuerte Versionsvorbereitung
+
+`branch_workflow.prepare_label` bindet `release-ready` an die konkrete Label-ID.
+Hier wird das gleichnamige Repository-Label verwendet. Ein gleichnamiges Label mit einer anderen ID erteilt keine Freigabe.
+Bei bewusstem Neuerstellen muss die Konfiguration angepasst werden.
+
+1. Den Umfang auf `release/X.Y.Z` abschließen und bei Bedarf die automatisch
+   erzeugten Release-Notes mit `node .release/release.mjs notes --version X.Y.Z`
+   vorab anzeigen. Eine separate Notes-Datei wird nicht gepflegt.
+2. Den PR gegen `main` als Draft offen halten und vollständige erfolgreiche
+   PR-CI auf genau diesem fachlichen Commit abwarten.
+3. `release-ready` durch einen Benutzer mit Schreib- oder Adminrechten setzen.
+   `release-prepare.yml` prüft Rechte, Label, Quellstand und CI, erzeugt den finalen
+   Versions-/Changelog-Commit aus den kategorisierten Commits seit dem letzten
+   Release und pusht ihn auf den bestehenden Release-Branch.
+4. Den PR zur Prüfung freigeben und frische CI für den Versionscommit abwarten.
+   Eventuell erforderliche Workflow-Freigaben bestätigen. Ein Push mit dem
+   eingebauten Job-Token startet nicht auf jedem Host neue CI.
+   Erst danach Review und den separat beauftragten Merge abschließen.
+
+Bei zu früh gesetztem Label entsteht kein Versionscommit. Nach grüner CI das
+Label erneut setzen oder den Prepare-Workflow auf dem **Release-Branch** mit
+`pr_number` starten. Bei Workflowfehlern keine manuelle Vorbereitung als stillen
+Ersatz ausführen. Fachliche Folgecommits entziehen die Freigabe und benötigen
+neue CI und Freigabe. Der erzeugte Versionscommit behält sie nur mit Nachweis
+zum direkten Quellstand und unveränderten Dateimodi; projektspezifisch erzeugte
+Versionsmetadaten werden an den exakten erzeugten Commit gebunden. Wiederholtes
+Ausführen erzeugt keinen weiteren Versionscommit. Fork-PRs und Benutzer ohne
+Schreibrechte können keine Vorbereitung auslösen.
+
+Merge, Veröffentlichung und Deployment bleiben separate, explizit beauftragte
+Schritte; das Label veröffentlicht nichts. Der Workflow verwendet ausschließlich
+kurzlebige Repository-Tokens und benötigt keine zusätzlichen Publisher-Secrets.
