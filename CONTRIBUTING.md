@@ -152,6 +152,10 @@ a global Ruff installation are not required. Set `QR_DECODER_TEST_VENV` to use a
 different virtual environment. Without a local environment, Composer uses Python
 from PATH, as in CI; install the development requirements with that interpreter.
 Runtime installations only need `python/requirements.txt`.
+Run `composer test-install` to exercise the real installer twice in an isolated
+temporary environment and decode the bundled QR fixture. Set
+`QR_DECODER_TEST_PYTHON` to select the base interpreter. The network-dependent
+test runs separately from the normal PHP suite and in CI on Linux and Windows.
 Use `composer check-python` to check Python and `composer format-python` to apply
 formatting and safe lint fixes. Run real decoder tests alone with
 `composer test-python`; PHP integration tests

@@ -43,8 +43,9 @@
             "Composer\\Config::disableProcessTimeout",
             "@php playground/serve.php"
         ],
-        "test": "vendor/bin/phpunit --bootstrap vendor/autoload.php tests",
-        "test-coverage": "vendor/bin/phpunit --bootstrap vendor/autoload.php --coverage-html coverage tests",
+        "test": "vendor/bin/phpunit --bootstrap vendor/autoload.php --exclude-group real-install tests",
+        "test-install": "vendor/bin/phpunit --bootstrap vendor/autoload.php tests/QrDecoderRealInstallTest.php",
+        "test-coverage": "vendor/bin/phpunit --bootstrap vendor/autoload.php --exclude-group real-install --coverage-html coverage tests",
         "check-style": "pint --test",
         "format": "pint",
         "analyse": "phpstan analyse --memory-limit=768M",

@@ -187,6 +187,11 @@ jobs:
                   composer update --${{ matrix.stability }} --prefer-dist --no-interaction
             - name: Execute tests
               run: composer test
+            - name: Test a fresh and repeated QR decoder installation
+              if: matrix.framework.php == '8.3' && matrix.framework.laravel == '12.*' && matrix.stability == 'prefer-stable'
+              env:
+                  QR_DECODER_TEST_PYTHON: python
+              run: composer test-install
             - name: Setup Node.js for browser tests
               if: matrix.os == 'ubuntu-latest' && matrix.framework.php == '8.5'
               uses: actions/setup-node@v7
