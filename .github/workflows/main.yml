@@ -204,6 +204,7 @@ jobs:
               working-directory: playground
               run: |
                   npm ci
+                  npm audit --audit-level=low
                   npx playwright install --with-deps chromium
             - name: Test playground in Chromium
               if: matrix.os == 'ubuntu-latest' && matrix.framework.php == '8.5'

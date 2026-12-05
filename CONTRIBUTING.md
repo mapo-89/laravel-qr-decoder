@@ -104,6 +104,7 @@ require Node.js. After installing the PHP and Python dependencies above, run:
 
 ```bash
 npm --prefix playground ci
+npm --prefix playground audit --audit-level=low
 cd playground
 npx playwright install chromium
 npm test
@@ -116,7 +117,8 @@ libraries are missing. The tests start their own loopback server on port 8766
 The suite exercises language persistence, concurrent requests, the theme icons,
 sample selection, real decoding, diagnostics, file limits, drag-and-drop, and
 copy/download, invalid images, failed retries, blank and ambiguous images. CI runs it in the existing PHP 8.5 Ubuntu integration job.
-Browser dependencies are maintained in the playground's own npm lockfile.
+Browser dependencies are maintained in the playground's own npm lockfile. CI
+requires the npm audit to pass, including low-severity advisories.
 
 Use PHP >= 8.3 for development quality tools (Pint requires it). Install development
 dependencies with `composer install`, then run `composer qa`
