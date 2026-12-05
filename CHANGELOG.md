@@ -2,6 +2,14 @@
 
 All notable changes to `laravel-qr-decoder` will be documented in this file
 
+## v3.0.1 - 2026-12-05
+
+### 🔧 Chores
+- Enforce PHP and Python code quality checks
+- Raise Larastan and Pint development minimums
+- Update NumPy and zxing-cpp
+- Require exact-commit CI and explicit label approval before release finalization
+
 ## v3.0.0 - 2026-10-30
 
 ### 💥 Breaking Changes
