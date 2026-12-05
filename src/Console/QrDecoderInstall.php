@@ -22,6 +22,7 @@ class QrDecoderInstall extends Command
         try {
             $python = $environment->python();
             $timeout = $environment->timeout('install_timeout', 300);
+            $environment->timeout('timeout', 10);
             if (! is_file($python)) {
                 $stage = 'check the base Python interpreter';
                 $binary = (string) config('qr-decoder.python_binary');
@@ -53,6 +54,13 @@ class QrDecoderInstall extends Command
             });
             if (! $install->isSuccessful()) {
                 $this->error('Could not install QR decoder dependencies. Check Python >= 3.12, wheel availability and package index access.');
+
+                return self::FAILURE;
+            }
+
+            $stage = 'verify the installed Python environment';
+            if ($this->call('qr-decoder:doctor') !== self::SUCCESS) {
+                $this->error('Installation did not pass the QR decoder self-test. Run qr-decoder:doctor to diagnose the environment.');
 
                 return self::FAILURE;
             }
