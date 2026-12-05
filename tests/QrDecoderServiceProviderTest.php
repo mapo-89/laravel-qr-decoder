@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace Mapo89\QrDecoder\Tests;
 
+use Illuminate\Support\Env;
 use Illuminate\Support\ServiceProvider;
+use Mapo89\QrDecoder\PythonEnvironment;
 use Mapo89\QrDecoder\QrDecoder;
 use Mapo89\QrDecoder\QrDecoderFacade;
 use Mapo89\QrDecoder\QrDecoderServiceProvider;
@@ -28,6 +30,25 @@ final class QrDecoderServiceProviderTest extends TestCase
         $this->assertSame(300, config('qr-decoder.install_timeout'));
         $this->assertSame(base_path('python/qr-decoder'), config('qr-decoder.python_path'));
         $this->assertSame(PHP_OS_FAMILY === 'Windows' ? 'python' : 'python3', config('qr-decoder.python_binary'));
+    }
+
+    public function test_published_config_preserves_fractional_environment_timeouts(): void
+    {
+        $repository = Env::getRepository();
+        foreach (['TIMEOUT' => '0.05', 'INSTALL_TIMEOUT' => '0.25'] as $suffix => $value) {
+            $name = 'QR_DECODER_'.$suffix;
+            $previous = $repository->get($name);
+            try {
+                $repository->set($name, $value);
+                $settings = require dirname(__DIR__).'/config/qr-decoder.php';
+                $key = strtolower($suffix);
+                $this->assertSame($value, $settings[$key]);
+                config(['qr-decoder.'.$key => $settings[$key]]);
+                $this->assertSame((float) $value, (new PythonEnvironment)->timeout($key, 10));
+            } finally {
+                $previous === null ? $repository->clear($name) : $repository->set($name, $previous);
+            }
+        }
     }
 
     public function test_resolves_the_same_decoder_through_the_class_alias_and_facade(): void
