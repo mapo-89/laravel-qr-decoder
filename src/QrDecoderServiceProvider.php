@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Mapo89\QrDecoder;
 
+use Mapo89\QrDecoder\Console\QrDecoderDoctor;
 use Mapo89\QrDecoder\Console\QrDecoderInstall;
 use Spatie\LaravelPackageTools\Package;
 use Spatie\LaravelPackageTools\PackageServiceProvider;
@@ -15,7 +16,7 @@ class QrDecoderServiceProvider extends PackageServiceProvider
         $package
             ->name('laravel-qr-decoder')
             ->hasConfigFile()
-            ->hasCommand(QrDecoderInstall::class);
+            ->hasCommands([QrDecoderInstall::class, QrDecoderDoctor::class]);
     }
 
     public function packageRegistered(): void

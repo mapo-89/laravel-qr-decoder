@@ -56,6 +56,17 @@ final class QrDecoderIntegrationTest extends TestCase
         }
     }
 
+    public function test_preserves_real_control_characters_through_php(): void
+    {
+        $payload = "A\0B\x1dC\r\n";
+        $path = $this->directory.'/control.png';
+        (new PythonEnvironment)->process([
+            (new PythonEnvironment)->python(), __DIR__.'/fixtures/create_qr.py', $path,
+            json_encode($payload, JSON_THROW_ON_ERROR), 'PNG',
+        ], 15)->mustRun();
+        $this->assertSame($payload, $this->app->make(QrDecoder::class)->decode($path));
+    }
+
     public function test_reports_invalid_real_images_with_a_safe_reason(): void
     {
         $path = $this->directory.'/invalid.png';
@@ -66,6 +77,18 @@ final class QrDecoderIntegrationTest extends TestCase
         } catch (QrDecoderException $error) {
             $this->assertSame('invalid_image', $error->reason);
         }
+    }
+
+    public function test_checks_the_real_environment_without_changing_it(): void
+    {
+        $interpreter = (new PythonEnvironment)->python();
+        $before = hash_file('sha256', dirname(__DIR__).'/python/requirements.txt');
+        $this->artisan('qr-decoder:doctor')
+            ->expectsOutputToContain('Python: ')
+            ->expectsOutputToContain('QR decoder self-test passed.')
+            ->assertExitCode(0);
+        $this->assertSame($interpreter, (new PythonEnvironment)->python());
+        $this->assertSame($before, hash_file('sha256', dirname(__DIR__).'/python/requirements.txt'));
     }
 
     public function test_wrappers_accept_root_and_direct_venv_paths(): void
