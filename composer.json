@@ -36,6 +36,11 @@
         }
     },
     "scripts": {
+        "playground:setup": "@php playground/setup.php",
+        "playground": [
+            "Composer\\Config::disableProcessTimeout",
+            "@php playground/serve.php"
+        ],
         "test": "vendor/bin/phpunit --bootstrap vendor/autoload.php tests",
         "test-coverage": "vendor/bin/phpunit --bootstrap vendor/autoload.php --coverage-html coverage tests"
     },
