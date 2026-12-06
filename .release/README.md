@@ -16,8 +16,11 @@ whole change; do not call maintenance or refactoring a feature.
 | `⚡ Performance:` | Performance |
 | `⚠️ Deprecated:` | Deprecated |
 | `🔥 Remove:` | Removed |
-| `🔧 Chore:`, `📦 Deps:`, `⬆️ Deps:`, `⬇️ Deps:`, `🧪 Test:` | Chores |
+| `📦 Deps:`, `⬆️ Deps:`, `⬇️ Deps:` | Dependencies |
+| `🔧 Chore:`, `🧪 Test:` | Chores |
 | `🚀 Deploy:` | Deployment |
+
+Dependency updates use **📦 Dependencies** (or **📦 Abhängigkeiten** in German), immediately before Chores. Explicit Security commits remain in Security. Published changelog entries are preserved.
 
 Historical aliases remain readable. Other historical messages are retained under
 Other Changes. Merge subjects and generated version/release commits are excluded.
@@ -78,6 +81,24 @@ no-op. Late fixes require new green draft CI before another final preparation;
 no pushed history is rewritten automatically.
 
 GitHub checks use an authenticated GitHub CLI (`gh`) with Actions read access.
+
+The `branch_workflow.prepare_label` configuration binds `release-ready` to
+the exact repository label ID. A label with the same name but a different ID
+does not approve preparation; update the configuration if the label is
+intentionally recreated. A user with write or admin access must apply it.
+`release-prepare.yml` validates permissions, label identity, source and CI,
+then pushes the generated preparation commit to the existing release branch.
+Fork PRs and users without write access cannot authorize preparation.
+
+If the label is applied too early, no version commit is created. After successful
+CI, reapply the label or dispatch the Prepare workflow on the **release branch**
+with the `pr_number` input. Do not use manual preparation as a substitute for a
+failed workflow. Further implementation commits revoke approval until fresh CI
+and label approval; the generated metadata commit retains approval only with
+proof of its direct source, unchanged file modes and exact generated metadata.
+After preparation, mark the PR ready, approve any required workflow runs and
+wait for successful checks on the prepared commit. Applying the label never
+authorizes a merge, publication or deployment; those require separate approval.
 
 ### Preparing an explicitly requested release
 
@@ -202,7 +223,7 @@ for compatibility. Preserve historical tags and old version entries.
 ### Checks
 
 ```bash
-node --test .release/release.test.mjs .release/changelog.test.mjs .release/branches.test.mjs .release/ci.test.mjs
+node --test .release/release.test.mjs .release/changelog.test.mjs .release/branches.test.mjs .release/ci.test.mjs .release/label-prepare.test.mjs .release/release-check.test.mjs
 node .release/release.mjs notes --version 2.0.1
 ```
 
@@ -249,36 +270,19 @@ repository default branch, enable Dependabot/version updates in repository setti
 if disabled. Private registries need dedicated Dependabot secrets and registry
 configuration; do not copy local Composer/npm or CLI credentials into the repository.
 
-## Label-gesteuerte Versionsvorbereitung
+## Metadata-only release CI
 
-`branch_workflow.prepare_label` bindet `release-ready` an die konkrete Label-ID.
-Hier wird das gleichnamige Repository-Label verwendet. Ein gleichnamiges Label mit einer anderen ID erteilt keine Freigabe.
-Bei bewusstem Neuerstellen muss die Konfiguration angepasst werden.
+The public package runs entirely self-contained CI. The existing required
+"Commit conventions and release tooling" job verifies the exact tested source
+with `.release/release-check.mjs`, using only the read-only built-in GitHub token.
+No private CI repository or additional secret is needed.
 
-1. Den Umfang auf `release/X.Y.Z` abschließen und bei Bedarf die automatisch
-   erzeugten Release-Notes mit `node .release/release.mjs notes --version X.Y.Z`
-   vorab anzeigen. Eine separate Notes-Datei wird nicht gepflegt.
-2. Den PR gegen `main` als Draft offen halten und vollständige erfolgreiche
-   PR-CI auf genau diesem fachlichen Commit abwarten.
-3. `release-ready` durch einen Benutzer mit Schreib- oder Adminrechten setzen.
-   `release-prepare.yml` prüft Rechte, Label, Quellstand und CI, erzeugt den finalen
-   Versions-/Changelog-Commit aus den kategorisierten Commits seit dem letzten
-   Release und pusht ihn auf den bestehenden Release-Branch.
-4. Den PR zur Prüfung freigeben und frische CI für den Versionscommit abwarten.
-   Eventuell erforderliche Workflow-Freigaben bestätigen. Ein Push mit dem
-   eingebauten Job-Token startet nicht auf jedem Host neue CI.
-   Erst danach Review und den separat beauftragten Merge abschließen.
-
-Bei zu früh gesetztem Label entsteht kein Versionscommit. Nach grüner CI das
-Label erneut setzen oder den Prepare-Workflow auf dem **Release-Branch** mit
-`pr_number` starten. Bei Workflowfehlern keine manuelle Vorbereitung als stillen
-Ersatz ausführen. Fachliche Folgecommits entziehen die Freigabe und benötigen
-neue CI und Freigabe. Der erzeugte Versionscommit behält sie nur mit Nachweis
-zum direkten Quellstand und unveränderten Dateimodi; projektspezifisch erzeugte
-Versionsmetadaten werden an den exakten erzeugten Commit gebunden. Wiederholtes
-Ausführen erzeugt keinen weiteren Versionscommit. Fork-PRs und Benutzer ohne
-Schreibrechte können keine Vorbereitung auslösen.
-
-Merge, Veröffentlichung und Deployment bleiben separate, explizit beauftragte
-Schritte; das Label veröffentlicht nichts. Der Workflow verwendet ausschließlich
-kurzlebige Repository-Tokens und benötigt keine zusätzlichen Publisher-Secrets.
+A prepared release PR targeting main can use the short path only when its
+direct parent passed exact release PR CI, the current main is included, and
+only the generated changelog changed with its file mode preserved. A release
+merge on main must have exactly the verified prepared tree and successful
+CI on that prepared commit and its source. All application checks remain
+unchanged and run in full for ordinary changes, forks, Dependabot, manual CI,
+or whenever the metadata or source CI evidence cannot be verified. The
+required release-policy check always runs; the shortcut does not authorize
+version preparation, merging or publication.

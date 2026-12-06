@@ -386,7 +386,9 @@ full CI on the exact draft PR head. A repository writer then applies
 previous release and creates the version/changelog commit. No manual notes file
 is needed. Do not run
 `prepare` manually as a replacement. Mark the PR ready and require fresh checks.
-Further implementation commits need new CI and label approval at finalization.
+The self-contained CI can use a short check for verified changelog-only
+preparation commits and identical release merges. Any missing proof requires
+full CI. Further implementation commits need new CI and label approval at finalization.
 Then merge the prepared release into main
 through a reviewed PR using a merge commit titled `🚀 Release: X.Y.Z`.
 Direct pushes/local merges to main and administrator bypasses are forbidden.
