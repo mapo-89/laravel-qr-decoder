@@ -76,7 +76,8 @@ failed CI attempt.
 repository: `main.yml`. `prepare` checks each latest PR run for the current SHA and
 release branch before changing files or creating a version commit. Missing,
 pending, failed, cancelled or skipped CI blocks preparation; an older success
-cannot hide a newer failure. An unchanged prepared tip remains an idempotent
+cannot hide a newer failure. Run selection uses the highest workflow run number,
+including when multiple runs started in the same second. An unchanged prepared tip remains an idempotent
 no-op. Late fixes require new green draft CI before another final preparation;
 no pushed history is rewritten automatically.
 

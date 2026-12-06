@@ -39,7 +39,7 @@ function setup(context, hosting = 'gitea', changelog = true) {
         throw Error('Unexpected API call: ' + path)
     }
     const execute = (command, args) => {
-        if (args[0]?.endsWith('/ci.mjs') || (command === 'gh' && args[0] === 'run')) return JSON.stringify([{ headSha: pr.head.sha, headBranch: pr.head.ref,
+        if (args[0]?.endsWith('/ci.mjs') || (command === 'gh' && args[0] === 'run')) return JSON.stringify([{ number: 1, headSha: pr.head.sha, headBranch: pr.head.ref,
             event: 'pull_request', status: state.ci === 'success' ? 'completed' : 'in_progress', conclusion: state.ci }])
         if (command === process.execPath) {
             state.prepares++; assert.deepEqual(args, ['.release/branches.mjs', 'prepare'])
