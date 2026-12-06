@@ -274,7 +274,7 @@ test('preparation waits for the latest exact-commit PR CI success before changin
     const originalPath = process.env.PATH
     process.env.PATH = bin + ':' + originalPath
     context.after(() => { process.env.PATH = originalPath })
-    const success = { headSha: before, headBranch: 'release/1.1.0', event: 'pull_request', status: 'completed', conclusion: 'success' }
+    const success = { number: 1, headSha: before, headBranch: 'release/1.1.0', event: 'pull_request', status: 'completed', conclusion: 'success' }
     const mock = runs => writeFileSync(bin + '/gh', '#!/usr/bin/env node\nprocess.stdout.write(' + JSON.stringify(JSON.stringify(runs)) + ')\n', { mode: 0o755 })
 
     for (const runs of [[], [{ ...success, headSha: '0'.repeat(40) }], [{ ...success, headBranch: 'feature/other' }], [{ ...success, event: 'push' }], [{ ...success, status: 'in_progress', conclusion: '' }, success], [{ ...success, conclusion: 'failure' }, success], [{ ...success, conclusion: 'cancelled' }]]) {

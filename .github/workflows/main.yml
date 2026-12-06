@@ -15,6 +15,8 @@ concurrency:
 jobs:
     quality:
       name: Code quality
+      needs: release-tooling
+      if: needs.release-tooling.outputs.metadata_only != 'true'
       runs-on: ubuntu-latest
       permissions:
         contents: read
@@ -56,9 +58,12 @@ jobs:
 
     release-tooling:
         name: Commit conventions and release tooling
+        outputs:
+            metadata_only: ${{ steps.snapshot.outputs.metadata_only }}
         runs-on: ubuntu-latest
         permissions:
             contents: read
+            actions: read
         steps:
             - name: Checkout code
               uses: actions/checkout@v7
@@ -100,9 +105,23 @@ jobs:
                   node .github/scripts/releases.mjs check-commits --base "$BASE_SHA" --ref "$HEAD_SHA"
             - name: Test release tooling
               run: |
-                  node --test .release/release.test.mjs .release/changelog.test.mjs .release/branches.test.mjs .release/ci.test.mjs .release/label-prepare.test.mjs
+                  node --test .release/release.test.mjs .release/changelog.test.mjs .release/branches.test.mjs .release/ci.test.mjs .release/label-prepare.test.mjs .release/release-check.test.mjs
+
+            - name: Verify exact tested release source
+              id: snapshot
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  CI_SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+                  CI_SOURCE_BRANCH: ${{ github.head_ref || github.ref_name }}
+                  CI_SOURCE_EVENT: ${{ github.event_name }}
+                  CI_SOURCE_BASE: ${{ github.base_ref }}
+                  CI_SOURCE_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
+                  CI_SOURCE_ACTOR: ${{ github.event.pull_request.user.login || github.actor }}
+              run: node .release/release-check.mjs
 
     python:
+        needs: release-tooling
+        if: needs.release-tooling.outputs.metadata_only != 'true'
         name: Python ${{ matrix.python }} - ${{ matrix.os }}
         runs-on: ${{ matrix.os }}
         strategy:
@@ -130,6 +149,8 @@ jobs:
               run: python -m unittest discover -s python -p 'test_*.py' -v
 
     test:
+        needs: release-tooling
+        if: needs.release-tooling.outputs.metadata_only != 'true'
         runs-on: ${{ matrix.os }}
         strategy:
             fail-fast: false
