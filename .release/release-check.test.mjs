@@ -129,12 +129,18 @@ test('a refreshed untagged release can use the short path after new source CI', 
     assert.deepEqual(calls, [[branch, source]])
 })
 
-test('the existing required release-policy job gates every application job', () => {
+test('the release-policy job gates application steps while preserving all required check names', () => {
     const workflow = readFileSync(new URL('../.github/workflows/main.yml', import.meta.url), 'utf8')
     assert.match(workflow, /release-tooling:\n\s+name: Commit conventions and release tooling\n\s+outputs:\n\s+metadata_only: \$\{\{ steps\.snapshot\.outputs\.metadata_only \}\}/)
     for (const name of ['quality', 'python', 'test']) {
         const section = workflow.split('    ' + name + ':\n')[1].split(/\n    [a-z-]+:\n/)[0]
-        assert.match(section, /needs: release-tooling\n\s+if: needs\.release-tooling\.outputs\.metadata_only != 'true'/)
+        const [job, steps] = section.split(/\n\s+steps:\n/)
+        assert.match(job, /needs: release-tooling/)
+        assert.doesNotMatch(job, /\n\s+if:/)
+        const [proof, ...application] = steps.trimStart().split(/\n\s+- name: /)
+        assert.match(proof, /Use verified source checks\n\s+if: needs\.release-tooling\.outputs\.metadata_only == 'true'/)
+        assert.ok(application.length > 0)
+        for (const step of application) assert.match(step, /\n\s+if: needs\.release-tooling\.outputs\.metadata_only != 'true'/)
     }
     assert.match(workflow, /run: node \.release\/release-check\.mjs/)
     assert.doesNotMatch(workflow, /CI_STANDARDS_TOKEN|git\.postler\.de|\.ci\/bootstrap/)

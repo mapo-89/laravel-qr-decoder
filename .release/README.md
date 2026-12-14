@@ -282,8 +282,10 @@ A prepared release PR targeting main can use the short path only when its
 direct parent passed exact release PR CI, the current main is included, and
 only the generated changelog changed with its file mode preserved. A release
 merge on main must have exactly the verified prepared tree and successful
-CI on that prepared commit and its source. All application checks remain
-unchanged and run in full for ordinary changes, forks, Dependabot, manual CI,
+CI on that prepared commit and its source. Each required matrix job retains
+its GitHub check name. On the short path it reports the verified source evidence
+and skips its application steps. Application checks run in full for ordinary
+changes, forks, Dependabot, manual CI,
 or whenever the metadata or source CI evidence cannot be verified. The
 required release-policy check always runs; the shortcut does not authorize
 version preparation, merging or publication.
