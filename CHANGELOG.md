@@ -2,6 +2,18 @@
 
 All notable changes to `laravel-qr-decoder` will be documented in this file
 
+## v4.0.2 - 2026-12-14
+
+### 🐛 Fixes
+- Select the latest CI run by workflow number
+
+### 📦 Dependencies
+- Update ZXing and Ruff
+- Update Playwright to 1.66.0
+
+### 🔧 Chores
+- Separate dependency notes and verify metadata-only release CI
+
 ## v4.0.1 - 2026-12-05
 
 ### 🐛 Fixes
