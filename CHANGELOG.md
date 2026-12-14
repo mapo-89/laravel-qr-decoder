@@ -6,6 +6,7 @@ All notable changes to `laravel-qr-decoder` will be documented in this file
 
 ### 🐛 Fixes
 - Select the latest CI run by workflow number
+- Preserve required checks during metadata-only CI
 
 ### 📦 Dependencies
 - Update ZXing and Ruff
