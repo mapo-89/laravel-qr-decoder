@@ -26,10 +26,12 @@ to be squashed. Both kinds of work may be mixed. Ordinary work commits do not
 update version metadata or CHANGELOG.md. Once the intended release scope is
 complete, validate the exact implementation commit through a draft release PR.
 Only after all configured CI workflows are green, apply the configured
-`release-ready` label once; the workflow generates notes from categorized commits
+`release-ready` label with the exact configured label ID once; the workflow
+generates notes from categorized commits
 since the preceding release and runs prepare. No manual notes file is maintained.
-Do not substitute a manual prepare. Ready PRs still require a prepared tip
-and fresh checks; do not create version commits during CI troubleshooting.
+Do not substitute a manual prepare if the workflow fails. Mark the PR ready for
+review after preparation and require fresh checks on the prepared tip; do not
+create version commits during CI troubleshooting.
 If more commits follow preparation, defer the refresh until the release scope is
 complete again, then renew label approval and checks before merging the release PR.
 Do not run prepare after every commit or merely to leave the branch prepared.
@@ -70,14 +72,12 @@ the release scope and exact-head CI are complete, refreshing only at finalizatio
 if later commits were added.
 No bot commit authorizes a release.
 
-## Label-gesteuerte Versionsvorbereitung
+## Metadata-only release CI
 
-Bei eingerichtetem `branch_workflow.prepare_label` erfolgt die finale
-Versionsvorbereitung über `release-ready` mit der konfigurierten exakten Label-ID.
-Die Release-Notes werden automatisch aus den kategorisierten Commits seit dem
-letzten Release erzeugt. Eine manuelle Notes-Datei ist nicht vorgesehen.
-Erst nach grüner CI den endgültigen fachlichen Commit
-freigeben; bei Workflowfehlern keine manuelle Vorbereitung als stillen Ersatz
-verwenden. Weitere fachliche Commits benötigen eine erneute Freigabe. Nach dem
-Versionscommit den PR zur Prüfung freigeben und frische CI abwarten. Merge,
-Veröffentlichung und Deployment bleiben separat und ausdrücklich beauftragt.
+Keep CI self-contained and reproducible for this public package; do not
+load executable checks from private repositories or require private secrets.
+The existing required release-tooling job may approve the local metadata-only
+shortcut only with verified changelog content, unchanged source and file modes,
+and exact successful source CI. All other cases must run full application CI.
+Preserve the runtime matrices, installer and browser tests and audits. Run
+`node --test .release/release-check.test.mjs` for changes to this verification.
